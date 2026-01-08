@@ -5,6 +5,20 @@
 #include <ArduinoJson.h>  // https://github.com/bblanchon/ArduinoJson // if using Arduino IDE, click here to search: http://librarymanager#ArduinoJson
 #include <ArduinoOTA.h>  // https://github.com/jandrassy/ArduinoOTA // if using Arduino IDE, click here to search: http://librarymanager#ArduinoOTA
 
+// WIFI SETTINGS - Enter your credentials here to skip the configuration portal
+#define WIFI_SSID ""
+#define WIFI_PASSWORD ""
+
+// DEFAULT SETTINGS
+#define DEFAULT_DEVICE_NAME "XY-Clock"
+#define DEFAULT_TIMEZONE "Europe/London"
+#define DEFAULT_12HR_MODE false
+#define DEFAULT_USE_SUNMOON true
+#define DEFAULT_LATITUDE 0.0
+#define DEFAULT_LONGITUDE 0.0
+#define DEFAULT_DAY_BRIGHTNESS 3
+#define DEFAULT_NIGHT_BRIGHTNESS 1
+
 //#include <ESP8266WiFi.h>
 
 #include "pitches.h"
@@ -32,6 +46,7 @@ const int BUZZER_PIN = 5;
 #include <WiFiUdp.h>
 #include <NTPClient.h> // NTPClient by Fabrice Weinberg https://github.com/arduino-libraries/NTPClient // if using Arduino IDE, click here to search: http://librarymanager#NTPClient
 #include <time.h> // Time library  https://github.com/PaulStoffregen/Time  // if using Arduino IDE, click here to search: http://librarymanager#Timekeeping_functionality_for_Arduino
+#include <sunMoon.h> // sunMoon by Masato Nakamura https://github.com/MasatoNakamura/sunMoon // need to download the repository as zip and add library as zip file
 
 //extern bool readyForNtp = false;
 
@@ -183,9 +198,18 @@ class Config {
         BrightnessAlarm* dayBrightnessAlarm;
         BrightnessAlarm* nightBrightnessAlarm;
 
+        double latitude;
+        double longitude;
+        bool useSunMoon;
+
         Config() {
-            dayBrightnessAlarm = new BrightnessAlarm(6, 0, 5);
-            nightBrightnessAlarm = new BrightnessAlarm(20, 0, 3);
+            dayBrightnessAlarm = new BrightnessAlarm(6, 0, DEFAULT_DAY_BRIGHTNESS);
+            nightBrightnessAlarm = new BrightnessAlarm(20, 0, DEFAULT_NIGHT_BRIGHTNESS);
+            latitude = DEFAULT_LATITUDE;
+            longitude = DEFAULT_LONGITUDE;
+            useSunMoon = DEFAULT_USE_SUNMOON;
+            twelvehourMode = DEFAULT_12HR_MODE;
+            timezone = DEFAULT_TIMEZONE;
         }
 
         void setDeviceName(String value) {
@@ -202,7 +226,7 @@ class Config {
 
         String getDeviceName() {
             if (deviceName == NULL || deviceName == "") {
-                deviceName = "XY-Clock";
+                deviceName = DEFAULT_DEVICE_NAME;
             }
             
             return deviceName;
@@ -299,7 +323,8 @@ bool isDisplayingScrollingText = false;
 void setup() {
     Serial.begin(115200);
 
-    Serial.println("Starting XY-Clock");
+    Serial.print("Starting ");
+    Serial.println(DEFAULT_DEVICE_NAME);
     Serial.println("Built on " __DATE__ " at " __TIME__);
     
     pinMode(BUZZER_PIN, OUTPUT);
@@ -326,15 +351,40 @@ void setup() {
 
     displayWaiting();
 
-    Serial.println("Starting Wifi Manager");
+    Serial.println("Starting Wifi Connection");
     delay(50);
-    hasNetworkConnection = wifiManager.autoConnect("XY-Clock");
+
+    String ssid = WIFI_SSID;
+    String password = WIFI_PASSWORD;
+
+    if (ssid != "") {
+        Serial.print("Attempting to connect to hardcoded WiFi: ");
+        Serial.println(ssid);
+        WiFi.begin(ssid.c_str(), password.c_str());
+        
+        // Wait for connection for 15 seconds
+        int timeout = 0;
+        while (WiFi.status() != WL_CONNECTED && timeout < 30) {
+            delay(500);
+            Serial.print(".");
+            timeout++;
+        }
+        
+        if (WiFi.status() == WL_CONNECTED) {
+            hasNetworkConnection = true;
+        }
+    }
+
+    if (!hasNetworkConnection) {
+        Serial.println("\nHardcoded WiFi failed or not provided. Starting Wifi Manager...");
+        hasNetworkConnection = wifiManager.autoConnect(DEFAULT_DEVICE_NAME);
+    }
 
     if (!hasNetworkConnection) {
         wifiManager.startConfigPortal();
         Serial.println("Failed to connect to Wifi Network");
     } else {
-        Serial.println("Connected to Wifi Network");
+        Serial.println("\nConnected to Wifi Network");
 
         currentClockState = DisplayingTime;
 
@@ -472,9 +522,70 @@ void displaySomething(String text) {
     isDisplayingScrollingText = false;
 }
 
+sunMoon sm;
+uint16_t sunriseTime = 600; // default 06:00
+uint16_t sunsetTime = 2000; // default 20:00
+int lastSunriseDay = -1;
+double lastLat = 0;
+double lastLon = 0;
+
+void updateSunRiseSet() {
+    time_t rawtime;
+    time(&rawtime);
+    struct tm* timeinfo = localtime(&rawtime);
+
+    if (lastSunriseDay == timeinfo->tm_mday && lastLat == config.latitude && lastLon == config.longitude) {
+        return;
+    }
+
+    if (config.latitude < -90 || config.latitude > 90 || config.longitude < -180 || config.longitude > 180) {
+        Serial.println("Invalid Lat/Lon for sunMoon");
+        return;
+    }
+
+    // Calculate timezone offset in hours more reliably
+    // We compare UTC time and what mktime thinks UTC time is when treated as local
+    struct tm *tm_utc = gmtime(&rawtime);
+    time_t time_utc = mktime(tm_utc);
+    float offsetHours = (float)(rawtime - time_utc) / 3600.0;
+
+    Serial.print("Calculating sunMoon with Lat:");
+    Serial.print(config.latitude);
+    Serial.print(" Lon:");
+    Serial.print(config.longitude);
+    Serial.print(" TZ Offset:");
+    Serial.println(offsetHours);
+
+    sm.init(config.latitude, config.longitude, offsetHours);
+    
+    time_t sunrise = sm.sunRise(rawtime);
+    time_t sunset = sm.sunSet(rawtime);
+
+    struct tm* sunriseInfo = localtime(&sunrise);
+    sunriseTime = sunriseInfo->tm_hour * 100 + sunriseInfo->tm_min;
+
+    struct tm* sunsetInfo = localtime(&sunset);
+    sunsetTime = sunsetInfo->tm_hour * 100 + sunsetInfo->tm_min;
+
+    lastSunriseDay = timeinfo->tm_mday;
+    lastLat = config.latitude;
+    lastLon = config.longitude;
+
+    Serial.print("Sunrise: ");
+    Serial.println(sunriseTime);
+    Serial.print("Sunset: ");
+    Serial.println(sunsetTime);
+}
+
 void updateDisplayBrightness() {    
     uint16_t dayBrightnessTime = (int)config.dayBrightnessAlarm->getHour() * 100 + config.dayBrightnessAlarm->getMinute();
     uint16_t nightBrightnessTime = (int)config.nightBrightnessAlarm->getHour() * 100 + config.nightBrightnessAlarm->getMinute();
+
+    if (config.useSunMoon) {
+        updateSunRiseSet();
+        dayBrightnessTime = sunriseTime;
+        nightBrightnessTime = sunsetTime;
+    }
 
     uint8_t alarmBrightness = 4;
     bool isDayMatch = false;
