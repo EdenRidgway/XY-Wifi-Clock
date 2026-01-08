@@ -6,9 +6,16 @@ This is a replacement firmware for the XY-Clock with Wifi (and similar variants)
 * Synchronisation with a Network Time Protocol server (NTP) to get the correct time.
 * A configuration web page that allows you to:
   * Change the timezone and device name and 12 or 24-hour mode
-  * Change brightness based on the time of day
+  * Change brightness based on the time of day OR Use geolocation(Lat/Lon) sunrise/sunset
   * Setup up to 6 alarms (to be activated on selected days)
 * After a power failure it should be able to restore the correct time without any user intervention (saved Wifi credentials with specified timezone).
+
+## Easier Config
+
+This firmware is designed to make setup as easy as possible, especially if you're flashing your own device using the Arduino IDE. At the top of the XY-Wifi-Clock.ino file, you can enter your WiFi SSID and password as constants—this allows the device to automatically connect to your home network immediately on first boot, skipping the configuration portal entirely. Most other important settings (such as device name, timezone, 12/24 hour mode, sun/moon usage, and brightness levels) are set with predefined constants as well. This means that after flashing and setting your credentials in the code, your clock will be ready to use right away—no need to manually connect to its access point or web interface for basic setup. Only alarms need to be configured separately if desired.
+
+![image](./Documentation/Images/Easier-Config.png)
+
 
 ## To Do
 
@@ -68,6 +75,7 @@ You will need to install support for the ESP8266 chip in the Arduino IDE as well
 * ArduinoOTA by JAndrassy: https://github.com/jandrassy/ArduinoOTA
 * Button2 by Lennart Hennigs: https://github.com/LennartHennigs/Button2
 * NTPClient by Fabrice Weinberg: https://github.com/arduino-libraries/NTPClient
+* sunMoon by sfrwmaker: https://github.com/sfrwmaker/sunMoon
 
 
 ## How to Use This Firmware
