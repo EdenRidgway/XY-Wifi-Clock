@@ -5,6 +5,20 @@
 #include <ArduinoJson.h>  // https://github.com/bblanchon/ArduinoJson // if using Arduino IDE, click here to search: http://librarymanager#ArduinoJson
 #include <ArduinoOTA.h>  // https://github.com/jandrassy/ArduinoOTA // if using Arduino IDE, click here to search: http://librarymanager#ArduinoOTA
 
+// WIFI SETTINGS - Enter your credentials here to skip the configuration portal
+#define WIFI_SSID ""
+#define WIFI_PASSWORD ""
+
+// DEFAULT SETTINGS
+#define DEFAULT_DEVICE_NAME "XY-Clock"
+#define DEFAULT_TIMEZONE "Europe/London"
+#define DEFAULT_12HR_MODE false
+#define DEFAULT_USE_SUNMOON true
+#define DEFAULT_LATITUDE 0.0
+#define DEFAULT_LONGITUDE 0.0
+#define DEFAULT_DAY_BRIGHTNESS 3
+#define DEFAULT_NIGHT_BRIGHTNESS 1
+
 //#include <ESP8266WiFi.h>
 
 #include "pitches.h"
@@ -189,8 +203,13 @@ class Config {
         bool useSunMoon;
 
         Config() {
-            dayBrightnessAlarm = new BrightnessAlarm(6, 0, 5);
-            nightBrightnessAlarm = new BrightnessAlarm(20, 0, 3);
+            dayBrightnessAlarm = new BrightnessAlarm(6, 0, DEFAULT_DAY_BRIGHTNESS);
+            nightBrightnessAlarm = new BrightnessAlarm(20, 0, DEFAULT_NIGHT_BRIGHTNESS);
+            latitude = DEFAULT_LATITUDE;
+            longitude = DEFAULT_LONGITUDE;
+            useSunMoon = DEFAULT_USE_SUNMOON;
+            twelvehourMode = DEFAULT_12HR_MODE;
+            timezone = DEFAULT_TIMEZONE;
         }
 
         void setDeviceName(String value) {
@@ -207,7 +226,7 @@ class Config {
 
         String getDeviceName() {
             if (deviceName == NULL || deviceName == "") {
-                deviceName = "XY-Clock";
+                deviceName = DEFAULT_DEVICE_NAME;
             }
             
             return deviceName;
@@ -304,7 +323,8 @@ bool isDisplayingScrollingText = false;
 void setup() {
     Serial.begin(115200);
 
-    Serial.println("Starting XY-Clock");
+    Serial.print("Starting ");
+    Serial.println(DEFAULT_DEVICE_NAME);
     Serial.println("Built on " __DATE__ " at " __TIME__);
     
     pinMode(BUZZER_PIN, OUTPUT);
@@ -331,15 +351,40 @@ void setup() {
 
     displayWaiting();
 
-    Serial.println("Starting Wifi Manager");
+    Serial.println("Starting Wifi Connection");
     delay(50);
-    hasNetworkConnection = wifiManager.autoConnect("XY-Clock");
+
+    String ssid = WIFI_SSID;
+    String password = WIFI_PASSWORD;
+
+    if (ssid != "") {
+        Serial.print("Attempting to connect to hardcoded WiFi: ");
+        Serial.println(ssid);
+        WiFi.begin(ssid.c_str(), password.c_str());
+        
+        // Wait for connection for 15 seconds
+        int timeout = 0;
+        while (WiFi.status() != WL_CONNECTED && timeout < 30) {
+            delay(500);
+            Serial.print(".");
+            timeout++;
+        }
+        
+        if (WiFi.status() == WL_CONNECTED) {
+            hasNetworkConnection = true;
+        }
+    }
+
+    if (!hasNetworkConnection) {
+        Serial.println("\nHardcoded WiFi failed or not provided. Starting Wifi Manager...");
+        hasNetworkConnection = wifiManager.autoConnect(DEFAULT_DEVICE_NAME);
+    }
 
     if (!hasNetworkConnection) {
         wifiManager.startConfigPortal();
         Serial.println("Failed to connect to Wifi Network");
     } else {
-        Serial.println("Connected to Wifi Network");
+        Serial.println("\nConnected to Wifi Network");
 
         currentClockState = DisplayingTime;
 
@@ -476,6 +521,7 @@ void displaySomething(String text) {
 
     isDisplayingScrollingText = false;
 }
+
 sunMoon sm;
 uint16_t sunriseTime = 600; // default 06:00
 uint16_t sunsetTime = 2000; // default 20:00
