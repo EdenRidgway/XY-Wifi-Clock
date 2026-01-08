@@ -32,6 +32,16 @@
 		<input id="twelvehourMode" name="twelvehourMode" type="checkbox"><br/><br/>
 		
 		<h3>Brightness Settings</h3>
+		<div id="sun-moon-section">
+			<label>Dynamic Sunrise/Sunset by Geolocation</label>
+			<input id="useSunMoon" name="useSunMoon" type="checkbox" onchange="toggleSunMoon()">
+			<span style="padding-left: 20px">Lat</span> <input type="number" id="latitude" name="latitude" step="0.0001" min="-90" max="90" style="width: 80px"/>
+			<span style="padding-left: 5px">Lon</span> <input type="number" id="longitude" name="longitude" step="0.0001" min="-180" max="180" style="width: 80px"/>
+			<div style="font-size: 0.8em; margin-left: 20px; color: #666;">
+				Find your coordinates on <a href="https://www.google.com/maps" target="_blank">Google Maps</a> (Right-click your location to see Lat/Lon).
+			</div>
+		</div>
+		<br/>
 		<div id="day-brightness-section">
 			<label>Day Start</label>
 			<select id="day-start" class="hour"></select>
@@ -90,7 +100,7 @@ var timezones = [];
 function mockConfigFetch() {
   return Promise.resolve({
 		json: () => Promise.resolve({ 
-			deviceName: "XY-Clock", timezone: "Europe/London", twelvehourMode: false,
+			deviceName: "Clock", timezone: "Europe/London", twelvehourMode: false,
 			dayBrightness: { hour: 06, minute: 0, brightness: 3 },
 			nightBrightness: { hour: 20, minute: 0, brightness: 6 },
 			alarms: [
@@ -99,6 +109,14 @@ function mockConfigFetch() {
 			]
 		})
   })
+}
+
+function toggleSunMoon() {
+	var enabled = document.getElementById("useSunMoon").checked;
+	document.querySelector("#day-brightness-section .hour").disabled = enabled;
+	document.querySelector("#day-brightness-section .minute").disabled = enabled;
+	document.querySelector("#night-brightness-section .hour").disabled = enabled;
+	document.querySelector("#night-brightness-section .minute").disabled = enabled;
 }
 
 function loadConfig() {
@@ -112,6 +130,10 @@ function displayConfig(config) {
 	document.getElementById("deviceName").value = config.deviceName;
 	document.getElementById("timezone").value = config.timezone;
 	document.getElementById("twelvehourMode").checked = config.twelvehourMode;
+	document.getElementById("useSunMoon").checked = config.useSunMoon;
+	document.getElementById("latitude").value = config.latitude;
+	document.getElementById("longitude").value = config.longitude;
+	toggleSunMoon();
 	
 	if (config.dayBrightness) {
 		setBrightness(document.getElementById("day-brightness-section"), config.dayBrightness);
@@ -157,6 +179,9 @@ function getConfigFromForm() {
 		deviceName: document.getElementById("deviceName").value,
 		timezone: document.getElementById("timezone").value,
 		twelvehourMode: document.getElementById("twelvehourMode").checked,
+		useSunMoon: document.getElementById("useSunMoon").checked,
+		latitude: parseFloat(document.getElementById("latitude").value),
+		longitude: parseFloat(document.getElementById("longitude").value),
 		dayBrightness: { hour: 0, minute: 0, brightness: 4 },
 		nightBrightness: { hour: 0, minute: 0, brightness: 4 },
 		alarms: []
@@ -190,6 +215,20 @@ function getConfigFromForm() {
 }
 
 function saveConfig() {
+	var lat = parseFloat(document.getElementById("latitude").value);
+	var lon = parseFloat(document.getElementById("longitude").value);
+	
+	if (document.getElementById("useSunMoon").checked) {
+		if (isNaN(lat) || lat < -90 || lat > 90) {
+			alert("Please enter a valid Latitude (-90 to 90)");
+			return;
+		}
+		if (isNaN(lon) || lon < -180 || lon > 180) {
+			alert("Please enter a valid Longitude (-180 to 180)");
+			return;
+		}
+	}
+
 	var data = getConfigFromForm();
 	var json = JSON.stringify(data);
 	

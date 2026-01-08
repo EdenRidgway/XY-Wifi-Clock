@@ -11,8 +11,12 @@ void loadSettings() {
     File configFile = SPIFFS.open("/config.json", "r");
 
     if (!configFile) {
-        config.setDeviceName("XY-Clock");
-        config.setTimezone("UTC");
+        config.setDeviceName(DEFAULT_DEVICE_NAME);
+        config.setTimezone(DEFAULT_TIMEZONE);
+        config.settwelvehourMode(DEFAULT_12HR_MODE);
+        config.useSunMoon = DEFAULT_USE_SUNMOON;
+        config.dayBrightnessAlarm->setBrightness(DEFAULT_DAY_BRIGHTNESS);
+        config.nightBrightnessAlarm->setBrightness(DEFAULT_NIGHT_BRIGHTNESS);
 
         Serial.println("Failed to open config file for reading");
         saveSettings();
@@ -46,18 +50,29 @@ void loadSettingsFromJson(DynamicJsonDocument json) {
     config.setDeviceName(json["deviceName"]);
     config.setTimezone(json["timezone"]);
     config.settwelvehourMode(json["twelvehourMode"].as<bool>());
+    
+    double lat = json["latitude"].as<double>();
+    double lon = json["longitude"].as<double>();
+    if (lat >= -90 && lat <= 90) config.latitude = lat;
+    if (lon >= -180 && lon <= 180) config.longitude = lon;
+    
+    if (json.containsKey("useSunMoon")) {
+        config.useSunMoon = json["useSunMoon"].as<bool>();
+    } else {
+        config.useSunMoon = DEFAULT_USE_SUNMOON;
+    }
 
     // Set defaults
     if (!config.getDeviceName()) {
-        config.setDeviceName("XY-Clock");
+        config.setDeviceName(DEFAULT_DEVICE_NAME);
     }
 
     if (!config.getTimezone()) {
-        config.setTimezone("Europe/London");
+        config.setTimezone(DEFAULT_TIMEZONE);
     }
 
     if (!config.gettwelvehourMode()) {
-        config.settwelvehourMode(false);
+        config.settwelvehourMode(DEFAULT_12HR_MODE);
     }
     
     if (json["dayBrightness"])
@@ -120,6 +135,9 @@ DynamicJsonDocument convertConfigToJson() {
     doc["deviceName"] = config.getDeviceName();
     doc["timezone"] = config.getTimezone();
     doc["twelvehourMode"] = config.gettwelvehourMode();
+    doc["latitude"] = config.latitude;
+    doc["longitude"] = config.longitude;
+    doc["useSunMoon"] = config.useSunMoon;
     
     doc["dayBrightness"] = doc.createNestedObject();
     doc["dayBrightness"]["hour"] = config.dayBrightnessAlarm->getHour();
