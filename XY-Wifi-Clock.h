@@ -24,11 +24,37 @@
 // the clock will revert to using the DS1307 clock chip time
 #define WIFI_CONNECT_TIMEOUT                15
 
+// WiFi AP password
+#define WIFI_AP_PASSWORD                    ""
+
+// WiFi OTA password
+#define OTA_PASSWORD                        ""                      // if non-blank, filesystem upload won't work
+
 // default app name (also used as AP SSID)
 #define DEFAULT_APP_NAME                    "XY-Clock"
 
-// WiFi AP password
-#define WIFI_AP_PASSWORD                    ""
+// default timezone
+#define DEFAULT_TIMEZONE                    "America/Chicago"
+
+// default timezone
+#define DEFAULT_DISPLAY_MODE                "12 hour with solid colon (PM LED)"
+
+// default timezone
+#define DEFAULT_DATE_FORMAT                 "mm/dd/yyyy"
+
+// default timezone
+#define DEFAULT_ALARM_SOUND                 "buzzer"
+
+// default timezone
+#define DEFAULT_SNOOZE_TIME                 "8"
+
+// default timezone
+#define DEFAULT_AUTO_BRIGHTNESS_ENABLE      false
+
+// NTP servers
+#define NTP_SERVER1                         "pool.ntp.org"
+#define NTP_SERVER2                         "time.nist.gov"
+#define NTP_SERVER3                         ""
 
 // NTP initial timeout in seconds
 //  On power-up after a successful network connection, this is the amount of time the clock
@@ -43,7 +69,7 @@
 //  This is the time between updates of the ESP8285 time from the current
 //  time source, either NTP or DS1307.  Whenever an NTP update occurs, the
 //  new time is stored in the DS1307 clock chip.
-#define TIME_UPDATE_INTERVAL                (1 * 60 * 60 * 1000)    // 1 hour
+#define TIME_UPDATE_INTERVAL                (30 * 60 * 1000)        // 30 minutes
 
 // button long-press time in milliseconds
 #define BUTTON_LONG_PRESS                   (2 * 1000)              // 2 seconds

@@ -1,40 +1,38 @@
-#include <ArduinoJson.h>  // https://github.com/bblanchon/ArduinoJson
-#include <FS.h>
-#include "XY-WiFi-Clock.h"
-
-
 void loadSettings()
 {
     Serial.println("loadSettings started");
 
-    ensureSpiffsStarted();
+    ensureLittleFSStarted();
 
-    File configFile = SPIFFS.open("/config.json", "r");
+    File configFile = LittleFS.open("/config.json", "r");
 
     if (!configFile)
     {
-        config.setDeviceName(DEFAULT_APP_NAME);
-        config.setTimezone("America/Chicago");
-        config.setDisplayMode("12 hour with solid colon (PM LED)");
-        config.setDateFormat("mm/dd/yyyy");
-        config.setAlarmSound("buzzer");
-        config.setSnoozeTime("8");
-        config.setAutoBrightnessEnable(false);
+        config.setDeviceName("");
+        config.setTimezone("");
+        config.setDisplayMode("");
+        config.setDateFormat("");
+        config.setAlarmSound("");
+        config.setSnoozeTime("");
+        config.setAutoBrightnessEnable(DEFAULT_AUTO_BRIGHTNESS_ENABLE);
 
         Serial.println("Failed to open config file for reading, using defaults");
         saveSettings();
-        return;
     }
+    else
+    {
+        DynamicJsonDocument doc(2048);
+        deserializeJson(doc, configFile);
+        configFile.close();
 
-    DynamicJsonDocument doc(2048);
-    deserializeJson(doc, configFile);
-    configFile.close();
+        // debug output
+        serializeJson(doc, Serial);
+        Serial.println();
 
-    // Debug output
-    serializeJson(doc, Serial);
-    Serial.println();
+        loadSettingsFromJson(doc);
 
-    loadSettingsFromJson(doc);
+        updateDataFromConfig();
+    }
 
     Serial.print("Device name: ");
     Serial.println(config.getDeviceName());
@@ -67,37 +65,6 @@ void loadSettingsFromJson(DynamicJsonDocument json)
     config.setAlarmSound(json["alarmSound"]);
     config.setSnoozeTime(json["snoozeTime"]);
     config.setAutoBrightnessEnable(json["autoBrightness"].as<bool>());
-
-    // Set defaults
-    if (!config.getDeviceName())
-    {
-        config.setDeviceName(DEFAULT_APP_NAME);
-    }
-
-    if (!config.getTimezone())
-    {
-        config.setTimezone("America/Chicago");
-    }
-
-    if (!config.getDisplayMode())
-    {
-        config.setDisplayMode("12 hour with solid colon (PM LED)");
-    }
-
-    if (!config.getDateFormat())
-    {
-        config.setDateFormat("mm/dd/yyyy");
-    }
-
-    if (!config.getAlarmSound())
-    {
-        config.setAlarmSound("buzzer");
-    }
-
-    if (!config.getSnoozeTime())
-    {
-        config.setSnoozeTime("8");
-    }
 
     if (json["dayBrightness"])
     {
@@ -205,26 +172,28 @@ void saveSettings()
 {
     Serial.println("saveSettings");
 
-    ensureSpiffsStarted();
+    ensureLittleFSStarted();
 
-    File configFile = SPIFFS.open("/config.json", "w");
+    File configFile = LittleFS.open("/config.json", "w");
 
-    if (!configFile)
+    if (configFile)
+    {
+        DynamicJsonDocument doc = convertConfigToJson();
+
+        serializeJson(doc, configFile);
+
+        // debug output
+        serializeJson(doc, Serial);
+        Serial.println();
+
+        configFile.close();
+
+        updateDataFromConfig();
+
+        Serial.println("Settings saved");
+    }
+    else
     {
         Serial.println("Failed to open config file for writing");
-        return;
     }
-
-    DynamicJsonDocument doc = convertConfigToJson();
-    serializeJson(doc, configFile);
-
-    // Debug output
-    serializeJson(doc, Serial);
-    Serial.println();
-
-    configFile.close();
-
-    updateDataFromConfig();
-
-    Serial.println("Settings saved");
 }

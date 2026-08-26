@@ -1,15 +1,17 @@
 // Distributed under AGPL v3 license. See license.txt
 
 // downloaded libraries
-#include <WiFiManager.h>                        // https://github.com/tzapu/WiFiManager             // if using Arduino IDE, click here to search: http://librarymanager#WiFiManager_ESPx_tzapu
 #include <ArduinoJson.h>                        // https://github.com/bblanchon/ArduinoJson         // if using Arduino IDE, click here to search: http://librarymanager#ArduinoJson
+#include <Button2.h>                            // https://github.com/LennartHennigs/Button2        // if using Arduino IDE, click here to search: http://librarymanager#Button2
 #include <TM1650.h>                             // https://github.com/maxint-rd/TM16xx              // if using Arduino IDE, click here to search: http://librarymanager#TM16xx_LEDs_and_Buttons
 #include <TM16xxDisplay.h>                      // ...
-#include <Button2.h>                            // https://github.com/LennartHennigs/Button2        // if using Arduino IDE, click here to search: http://librarymanager#Button2
+#include <WiFiManager.h>                        // https://github.com/tzapu/WiFiManager             // if using Arduino IDE, click here to search: http://librarymanager#WiFiManager_ESPx_tzapu
 
 // libraries from ESP core
-#include <ESP8266mDNS.h>
 #include <ArduinoOTA.h>
+#include <ESP8266mDNS.h>
+#include <FS.h>
+#include <LittleFS.h>
 
 // local includes
 #include "DS1307.h"
@@ -84,14 +86,14 @@ uint8_t currentBrightness  = 0;                 // current display brightness
 uint8_t lastAutoBrightness = 0;                 // last brightness set by auto day/night settings
 uint8_t manualBrightness   = MIN_BRIGHTNESS;    // brightness set by pushbutton or web page slider
 
-bool isSpiffsStarted = false;
+bool isLittleFSStarted = false;
 
 bool buzzerOn = false;
 unsigned long buzzerStartTime;
 unsigned long snoozeStartTime;
 
 // prototype needed for class definition
-void ensureSpiffsStarted();
+void ensureLittleFSStarted();
 
 
 class Alarm
@@ -266,16 +268,16 @@ class Config
 
         String getDeviceName()
         {
-            if ((deviceName == NULL)  ||  (deviceName == ""))
-            {
-                deviceName = DEFAULT_APP_NAME;
-            }
-
             return (deviceName);
         }
 
         void setDeviceName(String value)
         {
+            if ((value == NULL)  ||  (value == ""))
+            {
+                value = DEFAULT_APP_NAME;
+            }
+
             deviceName = value;
         }
 
@@ -286,6 +288,11 @@ class Config
 
         void setTimezone(String value)
         {
+            if ((value == NULL)  ||  (value == ""))
+            {
+                value = DEFAULT_TIMEZONE;
+            }
+
             timezone = value;
         }
 
@@ -296,6 +303,11 @@ class Config
 
         void setDisplayMode(String value)
         {
+            if ((value == NULL)  ||  (value == ""))
+            {
+                value = DEFAULT_DISPLAY_MODE;
+            }
+
             displayMode = value;
         }
 
@@ -311,9 +323,9 @@ class Config
 
         int convertDisplayModeToNumber(String value)
         {
-            ensureSpiffsStarted();
+            ensureLittleFSStarted();
 
-            File displayModesFile = SPIFFS.open("/displayModes.json", "r");
+            File displayModesFile = LittleFS.open("/displayModes.json", "r");
 
             DynamicJsonDocument doc(512);
             deserializeJson(doc, displayModesFile);
@@ -333,6 +345,11 @@ class Config
 
         void setDateFormat(String value)
         {
+            if ((value == NULL)  ||  (value == ""))
+            {
+                value = DEFAULT_DATE_FORMAT;
+            }
+
             dateFormat = value;
         }
 
@@ -348,9 +365,9 @@ class Config
 
         int convertDateFormatToNumber(String value)
         {
-            ensureSpiffsStarted();
+            ensureLittleFSStarted();
 
-            File dateFormatsFile = SPIFFS.open("/dateFormats.json", "r");
+            File dateFormatsFile = LittleFS.open("/dateFormats.json", "r");
 
             DynamicJsonDocument doc(512);
             deserializeJson(doc, dateFormatsFile);
@@ -370,14 +387,19 @@ class Config
 
         void setAlarmSound(String value)
         {
+            if ((value == NULL)  ||  (value == ""))
+            {
+                value = DEFAULT_ALARM_SOUND;
+            }
+
             alarmSound = value;
         }
 
         int convertAlarmSoundToNumber(String value)
         {
-            ensureSpiffsStarted();
+            ensureLittleFSStarted();
 
-            File alarmSoundsFile = SPIFFS.open("/alarmSounds.json", "r");
+            File alarmSoundsFile = LittleFS.open("/alarmSounds.json", "r");
 
             DynamicJsonDocument doc(512);
             deserializeJson(doc, alarmSoundsFile);
@@ -397,6 +419,11 @@ class Config
 
         void setSnoozeTime(String value)
         {
+            if ((value == NULL)  ||  (value == ""))
+            {
+                value = DEFAULT_SNOOZE_TIME;
+            }
+
             snoozeTime = value;
         }
 
@@ -429,9 +456,9 @@ class Timezones
         // Get timezone posix string if it is a valid timezone
         static String getTimezonePosixText(String olsonTimezone)
         {
-            ensureSpiffsStarted();
+            ensureLittleFSStarted();
 
-            File timeZonesFile = SPIFFS.open("/timezones.json", "r");
+            File timeZonesFile = LittleFS.open("/timezones.json", "r");
 
             DynamicJsonDocument doc(16384);
             deserializeJson(doc, timeZonesFile);
@@ -449,7 +476,7 @@ class Timezones
 
             if (posixText == NULL)
             {
-                posixText = "GMT0";
+                posixText = "UTC0";
             }
 
             return posixText;
@@ -458,9 +485,9 @@ class Timezones
         // Is valid timezone name
         static bool isValidTimezone(String olsonTimezone)
         {
-            ensureSpiffsStarted();
+            ensureLittleFSStarted();
 
-            File timeZonesFile = SPIFFS.open("/timezones.json", "r");
+            File timeZonesFile = LittleFS.open("/timezones.json", "r");
 
             DynamicJsonDocument doc(16384);
             deserializeJson(doc, timeZonesFile);
@@ -481,14 +508,13 @@ class Timezones
 };
 
 
-// setup the clock
+// setup function runs once on reset
 void setup()
 {
     Serial.begin(115200);
-
-    Serial.print("Starting ");
-    Serial.println(DEFAULT_APP_NAME);
-    Serial.println("Built on " __DATE__ " at " __TIME__);
+    Serial.println("");
+    Serial.printf("Starting %s, built on %s at %s\n", DEFAULT_APP_NAME, __DATE__, __TIME__);
+    Serial.println(ESP.getFullVersion());
 
     // setup rear panel LEDs as outputs and start with LEDs off
     pinMode(blue_LED_pin, OUTPUT);
@@ -504,32 +530,39 @@ void setup()
     last_AM_PM_brightness = 0;
     analogWrite(AM_PM_LED_pin, AM_PM_values[last_AM_PM_brightness]);
 
+    // set switch pins as inputs with pull-ups
+    pinMode(buttonUpPin,   INPUT_PULLUP);
+    pinMode(buttonDownPin, INPUT_PULLUP);
+    pinMode(buttonSetPin,  INPUT_PULLUP);
+    pinMode(buttonKeyPin,  INPUT_PULLUP);
+
     // do a display self-test
     displayTest();
 
     // check if WiFi settings should be reset,
     // this is done by holding down the set
-    // button for 5 seconds during power-up
-    if (digitalRead(buttonSetPin) == LOW)
+    // button or the alarm button for 5 seconds
+    // during power-up
+    if ((digitalRead(buttonSetPin) == LOW)  ||  (digitalRead(buttonKeyPin) == LOW))
     {
         delay(1000);
-        if (digitalRead(buttonSetPin) == LOW)
+        if ((digitalRead(buttonSetPin) == LOW)  ||  (digitalRead(buttonKeyPin) == LOW))
         {
             display.println("5");
             delay(1000);
-            if (digitalRead(buttonSetPin) == LOW)
+            if ((digitalRead(buttonSetPin) == LOW)  ||  (digitalRead(buttonKeyPin) == LOW))
             {
                 display.println("4");
                 delay(1000);
-                if (digitalRead(buttonSetPin) == LOW)
+                if ((digitalRead(buttonSetPin) == LOW)  ||  (digitalRead(buttonKeyPin) == LOW))
                 {
                     display.println("3");
                     delay(1000);
-                    if (digitalRead(buttonSetPin) == LOW)
+                    if ((digitalRead(buttonSetPin) == LOW)  ||  (digitalRead(buttonKeyPin) == LOW))
                     {
                         display.println("2");
                         delay(1000);
-                        if (digitalRead(buttonSetPin) == LOW)
+                        if ((digitalRead(buttonSetPin) == LOW)  ||  (digitalRead(buttonKeyPin) == LOW))
                         {
                             display.println("1");
                             wifiManager.resetSettings();
@@ -541,7 +574,7 @@ void setup()
         }
     }
 
-    // load settings from SPIFFS
+    // load settings from LittleFS
     loadSettings();
 
     // display "conn" to mean waiting for a network connection
@@ -550,12 +583,21 @@ void setup()
     // try to connect
     Serial.println("Starting Wifi Manager");
     WiFi.setPhyMode(WIFI_PHY_MODE_11G);         // workaround for bug where clock won't reconnect to an Asus router after DHCP lease expires (ESP core problem?)
-    wifiManager.setDebugOutput(true);
-    wifiManager.setConnectTimeout(WIFI_CONNECT_TIMEOUT);
+    wifiManager.setDebugOutput(false);
     wifiManager.setHostname(config.getDeviceName());
+    wifiManager.setConnectTimeout(WIFI_CONNECT_TIMEOUT);
     if (wifiManager.getWiFiIsSaved())
     {
         wifiManager.setEnableConfigPortal(false);
+    }
+    else
+    {
+        IPAddress ip;
+        ip.fromString("192.168.4.1");
+        displayScrollingText("conn to");
+        displayIpAddress(ip);
+        display.println("conn");
+        wifiManager.setEnableConfigPortal(true);
     }
     hasNetworkConnection = wifiManager.autoConnect(DEFAULT_APP_NAME);
     if (hasNetworkConnection)
@@ -653,14 +695,16 @@ void setup()
     {
         case TIME_MODE_24_SOLID_COLON:
         case TIME_MODE_24_BLINKING_COLON:
-            strftime(tempBuffer, sizeof(tempBuffer), "%d %b %Y, %H:%M:%S,\n", &currentTimeInfo);
+            strftime(tempBuffer, sizeof(tempBuffer), "%d %b %Y\n   %H:%M:%S\n   ", &currentTimeInfo);
             break;
 
         default:
-            strftime(tempBuffer, sizeof(tempBuffer), "%d %b %Y, %I:%M:%S %p,\n", &currentTimeInfo);
+            strftime(tempBuffer, sizeof(tempBuffer), "%d %b %Y\n   %I:%M:%S %p\n   ", &currentTimeInfo);
             break;
     }
-    lastResetTime = tempBuffer + config.getTimezone();
+    lastResetTime  = "Last Reset:\n   ";
+    lastResetTime += tempBuffer;
+    lastResetTime += config.getTimezone();
 
     // set NTP update callback
     settimeofday_cb(timeUpdate);
@@ -670,11 +714,13 @@ void setup()
     // setup network stuff if connection was established
     if (hasNetworkConnection)
     {
-        // Start the mDNS responder
-        Serial.println("Setup MDNS ");
-        if (MDNS.begin(config.getDeviceName()))
+        startWebServer();
+
+        // start the mDNS responder
+        if (MDNS.begin(config.getDeviceName().c_str()))
         {
-            Serial.println("mDNS responder started");
+            Serial.printf("mDNS responder started using name \'%s.local\'\n", config.getDeviceName().c_str());
+            MDNS.addService("http", "tcp", 80);
         }
         else
         {
@@ -682,7 +728,7 @@ void setup()
         }
 
         // setup for OTA
-        ArduinoOTA.setHostname((config.getDeviceName()).c_str()); // weird: this decides the mDNS name
+        ArduinoOTA.setHostname((config.getDeviceName()).c_str());
         ArduinoOTA.onStart([]()
         {
             Serial.println("OTA Start");
@@ -695,7 +741,7 @@ void setup()
         });
         ArduinoOTA.onProgress([](unsigned int progress, unsigned int total)
         {
-            Serial.printf("Update Progress: %u%%\r", (progress / (total / 100)));
+            Serial.printf("OTA Progress - %u%%\r", (progress / (total / 100)));
         });
         ArduinoOTA.onError([](ota_error_t error)
         {
@@ -731,18 +777,11 @@ void setup()
             Serial.println(error_message);
         });
         ArduinoOTA.begin();
-
-        // display IP address - uncomment if you want to see the IP at boot
-        // displayIpAddress();
-
-        startWebServer();
-
-        MDNS.addService("http", "tcp", 80);
     }
 }
 
 
-// main loop
+// loop function runs continuously
 void loop()
 {
     updateCurrentTime();
@@ -849,7 +888,7 @@ void setup_timezone()
     Serial.println(posixTimezoneText);
 
     // start NTP Time sync service
-    configTzTime(posixTimezoneText.c_str(), "pool.ntp.org", "time.nist.gov");
+    configTzTime(posixTimezoneText.c_str(), NTP_SERVER1, NTP_SERVER2, NTP_SERVER3);
 }
 
 
@@ -883,18 +922,18 @@ void timeUpdate()
 }
 
 
-void ensureSpiffsStarted()
+void ensureLittleFSStarted()
 {
-    if (isSpiffsStarted) return;
+    if (isLittleFSStarted) return;
 
-    if (!SPIFFS.begin())
+    if (!LittleFS.begin())
     {
-        Serial.println("An error has occurred while mounting SPIFFS");
+        Serial.println("An error has occurred while mounting LittleFS");
         return;
     }
 
-    Serial.println("SPIFFS started");
-    isSpiffsStarted = true;
+    Serial.println("LittleFS started");
+    isLittleFSStarted = true;
 }
 
 
@@ -965,10 +1004,9 @@ void displayScrollingText(String text)
 
     Serial.print("Displaying text ");
     Serial.print(text.length());
-    Serial.print(" characters long: ");
+    Serial.print(" characters long >>>");
     Serial.print(text);
-    Serial.print(" End cursor pos: ");
-    Serial.println(endPos);
+    Serial.print("<<<");
 
     for (int cursorPosition = 0; cursorPosition > endPos; cursorPosition--)
     {
@@ -982,18 +1020,16 @@ void displayScrollingText(String text)
 }
 
 
-void displayIpAddress()
+void displayIpAddress(IPAddress ip)
 {
     setTextOnDisplay(true);
 
     display.println("IP");
     delay(1500);
 
-    IPAddress ipAddress = WiFi.localIP();
-
     for (int i = 0; i < 4; i++)
     {
-        display.println(ipAddress[i]);
+        display.println(ip[i]);
         delay(1500);
     }
 
@@ -1302,7 +1338,7 @@ void click(Button2& btn)
     else if (btn == buttonSet)
     {
         Serial.println("Set button clicked");
-        displayIpAddress();
+        displayIpAddress(WiFi.localIP());
     }
     else if (btn == buttonKey)
     {
@@ -1377,7 +1413,7 @@ void longClick(Button2& btn)
         else
         {
             Serial.println("Set button short-pressed");
-            displayIpAddress();
+            displayIpAddress(WiFi.localIP());
         }
     }
     else if (btn == buttonKey)

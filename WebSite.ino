@@ -1,6 +1,3 @@
-#include <ESP8266WebServer.h>
-
-
 void startWebServer()
 {
     Serial.println("Starting Web server");
@@ -64,7 +61,7 @@ String getContentTypeAndHeaders(String filename)
 }
 
 
-// handles reading a file from SPIFFS
+// handles reading a file from LittleFS
 bool handleFileRead(String path)
 {
     // assume success
@@ -76,28 +73,35 @@ bool handleFileRead(String path)
     if (path.endsWith("/")) path += "index.html";
 
     // if the file exists as a compressed archive
-    if (SPIFFS.exists(path + ".gz"))
+    if (LittleFS.exists(path + ".gz"))
     {
         // use the compressed verion
         path += ".gz";
     }
 
     // if the file exists
-    if (SPIFFS.exists(path))
+    if (LittleFS.exists(path))
     {
         // get the MIME type and set headers
         String contentType = getContentTypeAndHeaders(path);
 
         // send the file to the client
-        File file = SPIFFS.open(path, "r");
+        File file = LittleFS.open(path, "r");
         size_t sent = server.streamFile(file, contentType);
         file.close();
 
-        Serial.println(String("Sent file: ") + path);
+        Serial.printf("Sent %d byte file: %s\n", sent, path.c_str());
     }
     else
     {
-        Serial.println(String("File Not Found: ") + path);
+        String message = "404: Not Found - ";
+        message += path;
+        message += "\n";
+
+        server.send(404, "text/plain; charset = utf-8", message);
+
+        Serial.printf("File Not Found: %s\n", path.c_str());
+
         bReturn = false;
     }
 
@@ -107,34 +111,10 @@ bool handleFileRead(String path)
 
 void handleRoot()
 {
-    Serial.println("Web handleRoot");
-
     // turn off buzzer
     buzzerOn = false;
 
-    bool notFoundError = true;
-
-    if (handleFileRead("/Config.html"))
-    {
-        if (handleFileRead("/timezones.json"))
-        {
-            if (handleFileRead("/displayModes.json"))
-            {
-                if (handleFileRead("/dateFormats.json"))
-                {
-                    if (handleFileRead("/alarmSounds.json"))
-                    {
-                        notFoundError = false;
-                    }
-                }
-            }
-        }
-    }
-
-    if (notFoundError)
-    {
-        server.send(404, "text/plain; charset = utf-8", "404: Not Found");
-    }
+    handleFileRead("/Config.html");
 }
 
 
@@ -159,15 +139,7 @@ void handleConfigJson()
 
 void handleGetConfigJson()
 {
-    Serial.println("Web handleGetConfigJson");
-
-    DynamicJsonDocument doc = convertConfigToJson();
-
-    String buffer;
-    serializeJson(doc, buffer);
-    server.sendHeader("Cache-Control", "no-cache");
-    server.sendHeader("X-Content-Type-Options", "nosniff");
-    server.send(200, "application/json; charset=utf-8", buffer);
+    handleFileRead("/config.json");
 }
 
 
@@ -188,7 +160,7 @@ void handlePostConfigJson()
     deserializeJson(json, server.arg("plain"));
     loadSettingsFromJson(json);
 
-    // Write it out to the serial console
+    // write it out to the serial console
     serializeJson(json, Serial);
     Serial.println();
 
@@ -211,6 +183,7 @@ void handlePostConfigJson()
         Serial.print("Device Name changed to: ");
         Serial.println(deviceName);
         MDNS.setHostname(deviceName);
+        Serial.printf("mDNS responder now using name \'%s.local\'\n", deviceName.c_str());
         ArduinoOTA.setHostname(deviceName.c_str());
     }
 
@@ -256,9 +229,7 @@ void handlePostConfigJson()
 
 void handleStatusJson()
 {
-//     Serial.println("Web handleStatusJson");
-
-    char tempBuffer[40];
+    char tempBuffer[64];
 
     DynamicJsonDocument doc(2048);
 
@@ -299,40 +270,61 @@ void handleStatusJson()
             sprintf(tempBuffer, "%02u:%02u:%02u", tempHr, tempMin, tempSec);
             break;
     }
+    strftime(&tempBuffer[strlen(tempBuffer)], (sizeof(tempBuffer) - strlen(tempBuffer)), "\n%A\n", &currentTimeInfo);
+    switch (config.getDateFormatNumber())
+    {
+        case DATE_FORMAT_MM_DD_YYYY:
+            strftime(&tempBuffer[strlen(tempBuffer)], (sizeof(tempBuffer) - strlen(tempBuffer)), "%b ", &currentTimeInfo);
+            sprintf(&tempBuffer[strlen(tempBuffer)], "%d, %d", currentTimeInfo.tm_mday, (1900 + currentTimeInfo.tm_year));
+            break;
+
+        case DATE_FORMAT_DD_MM_YYYY:
+            sprintf(&tempBuffer[strlen(tempBuffer)], "%d ", currentTimeInfo.tm_mday);
+            strftime(&tempBuffer[strlen(tempBuffer)], (sizeof(tempBuffer) - strlen(tempBuffer)), "%b %Y", &currentTimeInfo);
+            break;
+    }
     doc["TIME"] = tempBuffer;
 
     if (!updatedByNTP)
     {
-        sprintf(tempBuffer, "never");
+        sprintf(tempBuffer, "Overdue");
     }
     else
     {
-        unsigned long secondsSinceNTP = (millis() - last_NTP_Update) / 1000;
-        unsigned long minutesSinceNTP = secondsSinceNTP / 60;
-        unsigned long hoursSinceNTP   = minutesSinceNTP / 60;
-        unsigned long daysSinceNTP    = hoursSinceNTP   / 24;
-        secondsSinceNTP %= 60;
-        minutesSinceNTP %= 60;
-        hoursSinceNTP   %= 24;
-        if (daysSinceNTP > 0)
+        unsigned long msecSinceLastUpdate = millis() - last_NTP_Update;
+        if (msecSinceLastUpdate > TIME_UPDATE_INTERVAL)
         {
-            sprintf(tempBuffer, "%u dy, %u hr, %u min, %u sec",
-                    (unsigned int)daysSinceNTP, (unsigned int)hoursSinceNTP, (unsigned int)minutesSinceNTP, (unsigned int)secondsSinceNTP);
-        }
-        else if (hoursSinceNTP > 0)
-        {
-            sprintf(tempBuffer, "%u hr, %u min, %u sec",
-                    (unsigned int)hoursSinceNTP, (unsigned int)minutesSinceNTP, (unsigned int)secondsSinceNTP);
-        }
-        else if (minutesSinceNTP > 0)
-        {
-            sprintf(tempBuffer, "%u min, %u sec",
-                    (unsigned int)minutesSinceNTP, (unsigned int)secondsSinceNTP);
+            strcpy(tempBuffer, "Overdue");
         }
         else
         {
-            sprintf(tempBuffer, "%u sec",
-                    (unsigned int)secondsSinceNTP);
+            unsigned long secondsToNTP = (TIME_UPDATE_INTERVAL - msecSinceLastUpdate) / 1000;
+            unsigned long minutesToNTP = secondsToNTP / 60;
+            unsigned long hoursToNTP   = minutesToNTP / 60;
+            unsigned long daysToNTP    = hoursToNTP   / 24;
+            secondsToNTP %= 60;
+            minutesToNTP %= 60;
+            hoursToNTP   %= 24;
+            if (daysToNTP > 0)
+            {
+                sprintf(tempBuffer, "%u day, %u hr, %u min, %u sec",
+                        (unsigned int)daysToNTP, (unsigned int)hoursToNTP, (unsigned int)minutesToNTP, (unsigned int)secondsToNTP);
+            }
+            else if (hoursToNTP > 0)
+            {
+                sprintf(tempBuffer, "%u hr, %u min, %u sec",
+                        (unsigned int)hoursToNTP, (unsigned int)minutesToNTP, (unsigned int)secondsToNTP);
+            }
+            else if (minutesToNTP > 0)
+            {
+                sprintf(tempBuffer, "%u min, %u sec",
+                        (unsigned int)minutesToNTP, (unsigned int)secondsToNTP);
+            }
+            else
+            {
+                sprintf(tempBuffer, "%u sec",
+                        (unsigned int)secondsToNTP);
+            }
         }
     }
     doc["NTP"] = tempBuffer;
@@ -397,35 +389,30 @@ void handleReset()
 
 void handleGetTimezonesJson()
 {
-    Serial.println("Web handleGetTimezonesJson");
     handleFileRead("/timezones.json");
 }
 
 
 void handleGetDisplayModesJson()
 {
-    Serial.println("Web handleGetDisplayModesJson");
     handleFileRead("/displayModes.json");
 }
 
 
 void handleGetDateFormatsJson()
 {
-    Serial.println("Web handleGetDateFormatsJson");
     handleFileRead("/dateFormats.json");
 }
 
 
 void handleGetAlarmSoundsJson()
 {
-    Serial.println("Web handleGetAlarmSoundsJson");
     handleFileRead("/alarmSounds.json");
 }
 
 
 void handleGetFavicon()
 {
-    Serial.println("Web handleGetFavicon");
     handleFileRead("/favicon.ico");
 }
 
@@ -435,10 +422,11 @@ void handleNotFound()
     Serial.println("Web handleNotFound");
 
     String message = "Not Found Error\n\n";
-    message += "URI: " + server.uri();
-    message += "\n\n Method: " + (server.method() == HTTP_GET) ? "GET" : "POST";
-    message += "\n\n Arguments: "+ server.args();
+    message += (server.method() == HTTP_GET) ? "GET URI: " : "POST URI: ";
+    message += server.uri();
+    message += "\n\nArgument Count: ";
+    message += server.args();
     message += "\n";
 
-    server.send(404, "text/plain", message);
+    server.send(404, "text/plain; charset=utf-8", message);
 }
